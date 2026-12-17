@@ -175,7 +175,7 @@ details.map summary{cursor:pointer;font-weight:700;padding:.7rem 0;min-height:44
 .cell.open:disabled{cursor:default}
 .cell.p1{opacity:1;background:radial-gradient(circle at 38% 32%,#55555a,#111 65%)}
 .cell.p2{opacity:1;background:radial-gradient(circle at 38% 32%,#fff,#d9dde1 72%);box-shadow:inset 0 0 0 2.5px var(--rc),0 0 0 1px #c2c7cc}
-.cell.win{box-shadow:0 0 0 3px var(--emas),inset 0 0 0 2.5px var(--rc)}
+.cell.win{box-shadow:0 0 0 3px #2EE87A,inset 0 0 0 2.5px var(--rc)}
 .cell.last{outline:2px dashed var(--ink);outline-offset:1px}
 .cell.hint{background:var(--rc);animation:kedip .8s ease-in-out infinite alternate}
 @keyframes kedip{to{opacity:.4}}
@@ -1090,7 +1090,7 @@ function cyl(wx,wy,z0,z1,r,side,top,glow){
   const b=P(wx,wy,z0), t=P(wx,wy,z1), bx=r*V.sc*b.k, by=bx*V.sinP, rx=r*V.sc*t.k, ry=rx*V.sinP;
   const g=ctx.createLinearGradient(b.x-bx,0,b.x+bx,0);
   side.forEach((c,i)=>g.addColorStop(i/(side.length-1),c));
-  if(glow){ctx.shadowColor='rgba(255,196,40,'+(0.45+0.55*glow)+')';ctx.shadowBlur=(8+40*glow)*DPR*Math.min(2,Math.max(1,zoom*0.8));}
+  if(glow){ctx.shadowColor='rgba(46,232,122,'+(0.45+0.55*glow)+')';ctx.shadowBlur=(8+40*glow)*DPR*Math.min(2,Math.max(1,zoom*0.8));}
   ctx.beginPath(); ctx.moveTo(t.x-rx,t.y); ctx.lineTo(b.x-bx,b.y);
   ctx.ellipse(b.x,b.y,bx,by,0,Math.PI,0,true); ctx.lineTo(t.x+rx,t.y);
   ctx.ellipse(t.x,t.y,rx,ry,0,0,Math.PI,true); ctx.closePath();
@@ -1111,17 +1111,29 @@ function piece(wx,wy,z0,p,opt){
   ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.strokeStyle=L.edge; ctx.lineWidth=1.2*DPR; ctx.stroke();
   ctx.beginPath(); ctx.ellipse(r.t.x-r.rx*.25,r.t.y-r.ry*.25,r.rx*.35,r.ry*.22,-0.3,0,Math.PI*2); ctx.fillStyle=L.shine; ctx.globalAlpha*=0.6; ctx.fill();
   ctx.restore();
-  if(opt.glow){ // bidak pemenang: menyala keemasan, berkedip
-    const g=opt.glow, b=P(wx,wy,z0), bx=PR*V.sc*b.k;
+  if(opt.glow){ // bidak pemenang: seluruh bidak menyala hijau, berkedip
+    const g=opt.glow, b=P(wx,wy,z0), bx=PR*V.sc*b.k, m=P(wx,wy,z0+PH*0.74), mx=PR*V.sc*m.k;
+    const silhouette=()=>{
+      ctx.beginPath();
+      ctx.moveTo(m.x-mx,m.y); ctx.lineTo(b.x-bx,b.y); ctx.ellipse(b.x,b.y,bx,bx*V.sinP,0,Math.PI,0,true); ctx.lineTo(m.x+mx,m.y);
+      ctx.ellipse(m.x,m.y,mx,mx*V.sinP,0,0,Math.PI,true); ctx.closePath();
+      ctx.moveTo(r.t.x+r.rx,r.t.y); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2);
+      ctx.moveTo(m.x-r.rx,m.y); ctx.lineTo(r.t.x-r.rx,r.t.y); ctx.lineTo(r.t.x+r.rx,r.t.y); ctx.lineTo(m.x+r.rx,m.y);
+      ctx.ellipse(m.x,m.y,r.rx,r.ry,0,0,Math.PI,false); ctx.closePath();
+    };
     ctx.save();
-    ctx.globalAlpha=0.25+0.6*g;
-    const grad=ctx.createRadialGradient(r.t.x,r.t.y,0,r.t.x,r.t.y,r.rx);
-    grad.addColorStop(0,'#FFF3B0'); grad.addColorStop(0.6,'#FFC83A'); grad.addColorStop(1,'rgba(255,170,0,.85)');
-    ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.fillStyle=grad; ctx.fill();
-    ctx.globalAlpha=0.35+0.65*g; ctx.lineWidth=(2+3*g)*DPR; ctx.strokeStyle='#FFB800';
-    const m=P(wx,wy,z0+PH*0.74), mx=PR*V.sc*m.k;
-    ctx.beginPath(); ctx.moveTo(m.x-mx,m.y); ctx.lineTo(b.x-bx,b.y); ctx.ellipse(b.x,b.y,bx,bx*V.sinP,0,Math.PI,0,true); ctx.lineTo(m.x+mx,m.y); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.stroke();
+    // cahaya di sekeliling bidak
+    ctx.shadowColor='rgba(46,232,122,'+(0.5+0.5*g)+')'; ctx.shadowBlur=(14+46*g)*DPR*Math.min(2,Math.max(1,zoom*0.8));
+    const grad=ctx.createLinearGradient(b.x-bx,0,b.x+bx,0);
+    grad.addColorStop(0,'#0E9F4A'); grad.addColorStop(0.45,'#5CFF9D'); grad.addColorStop(0.6,'#B8FFD4'); grad.addColorStop(1,'#12A852');
+    ctx.globalAlpha=0.55+0.4*g; ctx.fillStyle=grad; silhouette(); ctx.fill();
+    ctx.shadowBlur=0;
+    // permukaan atas lebih terang
+    ctx.globalAlpha=0.5+0.45*g;
+    const tg=ctx.createRadialGradient(r.t.x-r.rx*.2,r.t.y-r.ry*.2,0,r.t.x,r.t.y,r.rx);
+    tg.addColorStop(0,'#E9FFF1'); tg.addColorStop(0.55,'#6CFFA6'); tg.addColorStop(1,'#1FC765');
+    ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.fillStyle=tg; ctx.fill();
+    ctx.globalAlpha=0.6+0.4*g; ctx.lineWidth=(1.5+2*g)*DPR; ctx.strokeStyle='#2EE87A'; silhouette(); ctx.stroke();
     ctx.restore();
   }
   if(opt.last){
