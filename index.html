@@ -122,6 +122,17 @@ label.lbl{font-weight:700;font-size:.9rem;color:var(--muted)}
 }
 .round:hover{background:var(--tombol)}
 .round svg{width:22px;height:22px}
+.zoombar{
+  position:fixed;right:14px;top:50%;transform:translateY(-50%);pointer-events:auto;display:flex;flex-direction:column;
+  background:#fff;border-radius:16px;box-shadow:var(--shadow);overflow:hidden;
+}
+.zoombar button{width:46px;height:46px;border:0;background:none;cursor:pointer;display:grid;place-items:center;color:var(--ink)}
+.zoombar button+button{border-top:1px solid #e6e8eb}
+.zoombar button:hover:not(:disabled){background:var(--tombol)}
+.zoombar button:disabled{opacity:.35;cursor:default}
+.zoombar svg{width:20px;height:20px}
+.zoombar output{display:block;font:700 .72rem/1 var(--font-body);text-align:center;padding:.35rem 0;border-top:1px solid #e6e8eb;color:#5b6168}
+@media (max-width:520px){.zoombar{right:10px;top:auto;bottom:18px;transform:none}}
 
 .sheet{
   position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -262,6 +273,12 @@ dialog::backdrop{background:rgba(60,42,20,.45)}
   <button class="round" id="menuBtn" aria-label="Buka menu" aria-controls="drawer" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
+  <div class="zoombar" role="group" aria-label="Perbesar papan">
+    <button id="zoomIn" aria-label="Perbesar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zoomOut" aria-label="Perkecil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+    <output id="zoomVal" aria-live="polite">100%</output>
+    <button id="zoomFit" aria-label="Kembalikan ukuran dan sudut papan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
 </div>
 
 <div class="sheet" id="sheet" hidden role="dialog" aria-labelledby="sheetTitle">
@@ -536,7 +553,7 @@ function startMode(m,moves){
   $('#home').hidden=true; $('#hud').hidden=false;
   resetRound();
   if(moves&&moves.length) loadMoves(moves);
-  turnTo(YAW0,PITCH0);
+  resetView();
   updateUI(); maybeAI();
   canvas.focus({preventScroll:true});
 }
@@ -558,7 +575,7 @@ function canHumanAct(){
 function humanMove(col){
   if(!canHumanAct()||!game.canPlay(col)) return;
   doMove(col);
-  if(mode==='online') sendNet({t:'move',col,i:game.moves.length-1});
+  if(mode==='online') sendNet({t:'move',col,i:game.moves.length-1,round:net.round});
 }
 function doMove(col){
   if(winner||!game.canPlay(col)) return;
@@ -624,8 +641,8 @@ function playAgain(){
   if(mode==='online'){
     if(!net||net.left){ toast('Lawan sudah keluar. Buat room baru dari menu utama.'); return; }
     if(!winner){ toast('Main lagi bisa setelah ronde ini selesai.'); return; }
-    net.myColor=3-net.myColor;
-    sendNet({t:'rematch',yourColor:3-net.myColor});
+    net.myColor=3-net.myColor; net.round++;
+    sendNet({t:'rematch',yourColor:3-net.myColor,round:net.round});
     resetRound(); updateUI(); closeDrawer();
     toast('Ronde baru. Kamu '+COLOR_NAME[net.myColor]+(net.myColor===1?', jalan duluan.':'.'));
     return;
@@ -692,8 +709,9 @@ function updateUI(){
   else if(hintCol>=0) msg='Coba '+colName(hintCol);
   else if(mode==='local') msg='Giliran '+COLOR_NAME[game.turn];
   else if(mode==='online'&&net&&net.left) msg='Lawan keluar';
+  else if(mode==='online'&&net&&net.status==='lost') msg='Menyambung ulang…';
   else msg= game.turn===mine?'Giliranmu':(mode==='ai'?'Giliran komputer':'Giliran lawan');
-  pill.classList.toggle('win',!!winner&&winner!==3); pill.classList.toggle('thinking',thinking);
+  pill.classList.toggle('win',!!winner&&winner!==3); pill.classList.toggle('thinking',thinking||(mode==='online'&&!!net&&net.status==='lost'));
   $('#pillDot').className='dot '+(d==='draw'?'draw':'p'+d); $('#pillText').textContent=msg;
   // menu
   const [la,lb]=labels();
@@ -708,7 +726,7 @@ function updateUI(){
   $('#hintBtn').disabled=!canHumanAct();
   $('#againBtn').disabled=online&&(!net||net.left||!winner);
   const ri=$('#roomInfo'); ri.hidden=!online;
-  if(online&&net){ ri.innerHTML=''; const a=document.createElement('span'); a.append('Room '); const b=document.createElement('b'); b.textContent=net.code||''; a.append(b); const s=document.createElement('span'); s.textContent=net.left?'Lawan keluar':'Lawan terhubung'; ri.append(a,s); }
+  if(online&&net){ ri.innerHTML=''; const a=document.createElement('span'); a.append('Room '); const b=document.createElement('b'); b.textContent=net.code||''; a.append(b); const s=document.createElement('span'); s.textContent=net.left?'Lawan keluar':net.status==='lost'?'Menyambung ulang…':'Lawan terhubung'; ri.append(a,s); }
   const s=$('#soundBtn'); s.textContent='Suara: '+(settings.sound?'nyala':'mati'); s.setAttribute('aria-pressed',String(settings.sound));
   syncLayers();
 }
@@ -723,7 +741,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeDrawer(); });
 $('#againBtn').addEventListener('click',()=>{ac();playAgain();});
 $('#undoBtn').addEventListener('click',()=>{undo();});
 $('#hintBtn').addEventListener('click',hint);
-$('#viewBtn').addEventListener('click',()=>{turnTo(YAW0,PITCH0);closeDrawer();});
+$('#viewBtn').addEventListener('click',()=>{resetView();closeDrawer();});
 $('#soundBtn').addEventListener('click',()=>{settings.sound=!settings.sound;persist();updateUI();if(settings.sound)tok(1);});
 $('#exitBtn').addEventListener('click',goHome);
 $('#sheetAgain').addEventListener('click',()=>{ac();playAgain();});
@@ -753,6 +771,7 @@ bindRadios('human','human',v=>+v);
 /* ---------- Online (WebRTC lewat PeerJS) ---------- */
 const NET_PREFIX='link4pro-v1-';
 const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const HB_MS=2000, LOST_MS=7000, GIVEUP_MS=60000;
 let net=null;
 function genCode(n){let s='';for(let i=0;i<(n||5);i++) s+=CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)];return s;}
 let peerLib=null;
@@ -773,50 +792,124 @@ function netErrText(err){
   if(t==='browser-incompatible') return 'Browser ini tidak mendukung main online. Coba Chrome, Edge, atau Firefox versi terbaru.';
   return 'Koneksi online gagal. Coba lagi sebentar lagi.';
 }
-function sendNet(obj){ try{ if(net&&net.conn&&net.conn.open) net.conn.send(obj); }catch(e){} }
+function newNet(role,code){
+  return {role,code,myColor:role==='host'?1:2,round:1,seqOut:0,seqIn:0,outbox:[],
+    lastHeard:Date.now(),status:'ok',lostAt:0,left:false,started:false,gid:role==='guest'?genCode(12):null};
+}
+// Kirim apa adanya (detak jantung, tanda terima, sinkronisasi)
+function sendRaw(obj){ try{ if(net&&net.conn&&net.conn.open){ net.conn.send(obj); return true; } }catch(e){} return false; }
+// Kirim kejadian penting (langkah, ronde baru): diberi nomor urut, disimpan sampai lawan mengonfirmasi,
+// dan dikirim ulang otomatis setelah koneksi tersambung kembali.
+function sendNet(obj){ if(!net) return; obj.s=++net.seqOut; net.outbox.push(obj); net.outT=Date.now(); sendRaw(obj); }
 function netCleanup(){
   if(!net) return;
   const n=net; net=null;
-  clearTimeout(n.timer);
+  clearTimeout(n.timer); clearInterval(n.hb);
   try{ if(n.conn&&n.conn.open) n.conn.send({t:'bye'}); }catch(e){}
   setTimeout(()=>{ try{n.conn&&n.conn.close();}catch(e){} try{n.peer&&n.peer.destroy();}catch(e){} },150);
 }
 function setLine(id,msg,kind){ const el=$(id); el.textContent=msg; el.className='status-line'+(kind?' '+kind:''); }
 function wireConn(my,conn){
-  conn.on('data',msg=>{ if(net===my&&msg&&typeof msg==='object') onNet(msg); });
-  conn.on('close',()=>{ if(net===my) peerLeft(); });
-  conn.on('error',()=>{});
+  conn.on('open',()=>{ if(net!==my||my.conn!==conn) return; my.lastHeard=Date.now(); if(my.role==='guest') sendRaw({t:'hello',seqIn:my.seqIn}); });
+  conn.on('data',msg=>{ if(net!==my||my.conn!==conn||!msg||typeof msg!=='object') return; onNet(msg); });
+  conn.on('close',()=>{ if(net===my&&my.conn===conn) markLost(); });
+  conn.on('error',()=>{ if(net===my&&my.conn===conn) markLost(); });
+}
+function startHeartbeat(my){
+  clearInterval(my.hb);
+  my.hb=setInterval(()=>{
+    if(net!==my) return;
+    const now=Date.now();
+    if(my.peer&&my.peer.disconnected&&!my.peer.destroyed){ try{my.peer.reconnect();}catch(e){} }
+    if(my.conn&&my.conn.open){
+      sendRaw({t:'ping',round:my.round,n:game?game.moves.length:0,pend:my.outbox.length});
+      // pesan yang belum dikonfirmasi lawan dikirim ulang (lawan membuang duplikat)
+      if(my.outbox.length&&now-(my.outT||0)>4000){ my.outT=now; my.outbox.forEach(m=>sendRaw(m)); }
+    }
+    if(screen!=='game'||mode!=='online'||my.left) return;
+    if(my.status==='ok'&&now-my.lastHeard>LOST_MS) markLost();
+    if(my.status==='lost'){
+      if(my.role==='guest') guestReconnect(my);
+      if(now-my.lostAt>GIVEUP_MS) giveUp();
+    }
+  },HB_MS);
+}
+function markLost(){
+  const my=net; if(!my||my.status==='lost'||my.left||!my.started) return;
+  my.status='lost'; my.lostAt=Date.now();
+  if(screen==='game'){ toast('Koneksi ke lawan terputus. Menyambung ulang…'); updateUI(); }
+  if(my.role==='guest') guestReconnect(my,true);
+}
+function markOk(){
+  const my=net; if(!my||my.status!=='lost') return;
+  my.status='ok';
+  if(my.gaveUp){ my.gaveUp=false; if(winner) showResult(); else $('#sheet').hidden=true; }
+  toast('Tersambung lagi dengan lawan.'); updateUI();
+}
+function giveUp(){
+  const my=net; if(!my||my.gaveUp) return;
+  my.gaveUp=true;
+  $('#sheetTitle').textContent='Koneksi terputus';
+  $('#sheetSub').textContent='Lawan belum bisa dihubungi. Tunggu sebentar, atau kembali ke menu utama.';
+  $('#sheetAgain').disabled=true; $('#sheet').hidden=false;
+}
+function connectToHost(my){
+  if(!my.peer||my.peer.destroyed||my.peer.disconnected) return;
+  const old=my.conn;
+  const conn=my.peer.connect(NET_PREFIX+my.code,{reliable:true,metadata:{gid:my.gid}});
+  my.conn=conn; wireConn(my,conn);
+  if(old&&old!==conn){ try{old.close();}catch(e){} }
+}
+function guestReconnect(my,now){
+  const t=Date.now();
+  if(!now&&t-(my.lastTry||0)<3000) return;
+  my.lastTry=t;
+  if(!my.peer||my.peer.destroyed) return;
+  if(my.peer.disconnected){ try{my.peer.reconnect();}catch(e){} return; } // setelah 'open' lagi, connectToHost dipanggil
+  if(!my.conn||!my.conn.open||my.status==='lost') connectToHost(my);
 }
 async function hostRoom(){
   netCleanup();
   $('#hostCode').textContent='• • • • •'; $('#copyCode').disabled=true;
   setLine('#hostStatus','Menyiapkan room…');
-  const my={role:'host',myColor:1,code:''}; net=my;
+  const my=newNet('host',''); net=my;
   try{ await loadPeerLib(); }catch(e){ if(net===my) setLine('#hostStatus','Modul online gagal dimuat. Pastikan perangkat tersambung ke internet.','err'); return; }
   if(net!==my) return;
   let tries=0;
   const open=()=>{
     const code=genCode(), peer=new Peer(NET_PREFIX+code,{debug:0});
     my.peer=peer;
-    peer.on('open',()=>{ if(net!==my){peer.destroy();return;} my.code=code; $('#hostCode').textContent=code; $('#copyCode').disabled=false; setLine('#hostStatus','Bagikan kode ini ke lawanmu. Menunggu lawan bergabung…','wait'); });
+    peer.on('open',()=>{
+      if(net!==my){peer.destroy();return;}
+      if(my.code) return; // 'open' ulang setelah reconnect ke server
+      my.code=code; $('#hostCode').textContent=code; $('#copyCode').disabled=false;
+      setLine('#hostStatus','Bagikan kode ini ke lawanmu. Menunggu lawan bergabung…','wait');
+      startHeartbeat(my);
+    });
     peer.on('connection',conn=>{
       if(net!==my) return;
-      if(my.conn){ conn.on('open',()=>{ try{conn.send({t:'full'});}catch(e){} setTimeout(()=>conn.close(),400); }); return; }
-      my.conn=conn; wireConn(my,conn);
+      const gid=conn.metadata&&conn.metadata.gid;
+      const same=!!my.gid&&gid===my.gid;
+      const free=!my.gid||my.status==='lost'||my.left;
+      if(!same&&!free){ conn.on('open',()=>{ try{conn.send({t:'full'});}catch(e){} setTimeout(()=>conn.close(),400); }); return; }
+      const old=my.conn; my.conn=conn; wireConn(my,conn);
+      if(old&&old!==conn){ try{old.close();}catch(e){} }
       conn.on('open',()=>{
-        if(net!==my) return;
-        my.myColor=1;
-        conn.send({t:'start',yourColor:2,moves:[]});
-        startMode('online');
-        toast('Lawan bergabung. Kamu Hitam, jalan duluan.');
+        if(net!==my||my.conn!==conn) return;
+        my.lastHeard=Date.now();
+        if(same){ sendRaw({t:'hello',seqIn:my.seqIn}); markOk(); return; }
+        const first=!my.gid;
+        my.gid=gid||genCode(12); my.seqIn=0; my.seqOut=0; my.outbox=[]; my.left=false; my.started=true;
+        if(first){ my.myColor=1; my.round=1; startMode('online'); toast('Lawan bergabung. Kamu Hitam, jalan duluan.'); }
+        else { markOk(); toast('Lawan masuk lagi ke room.'); }
+        sendRaw({t:'start',yourColor:3-my.myColor,round:my.round,moves:game.moves.slice()});
       });
     });
     peer.on('error',err=>{
       if(net!==my) return;
-      if(err.type==='unavailable-id'&&tries++<5){ peer.destroy(); open(); return; }
-      if(screen==='home') setLine('#hostStatus',netErrText(err),'err'); else toast(netErrText(err));
+      if(err.type==='unavailable-id'&&!my.code&&tries++<5){ peer.destroy(); open(); return; }
+      if(screen==='home') setLine('#hostStatus',netErrText(err),'err');
     });
-    peer.on('disconnected',()=>{ if(net===my&&!my.conn){ try{peer.reconnect();}catch(e){} } });
   };
   open();
 }
@@ -834,52 +927,82 @@ $('#joinForm').addEventListener('submit',async e=>{
   netCleanup();
   $('#joinBtn').disabled=true;
   setLine('#joinStatus','Menyambung ke room '+code+'…','wait');
-  const my={role:'guest',code,myColor:2}; net=my;
+  const my=newNet('guest',code); net=my;
   const fail=msg=>{ if(net!==my) return; clearTimeout(my.timer); setLine('#joinStatus',msg,'err'); $('#joinBtn').disabled=false; netCleanup(); };
   try{ await loadPeerLib(); }catch(err){ fail('Modul online gagal dimuat. Pastikan perangkat tersambung ke internet.'); return; }
   if(net!==my) return;
   my.timer=setTimeout(()=>{ if(!my.started) fail('Room '+code+' tidak menjawab. Cek lagi kodenya, atau minta lawan membuat room baru.'); },15000);
-  const peer=new Peer(NET_PREFIX+'g-'+genCode(10),{debug:0}); my.peer=peer;
-  peer.on('open',()=>{ if(net!==my) return; const conn=peer.connect(NET_PREFIX+code,{reliable:true}); my.conn=conn; wireConn(my,conn); });
+  const peer=new Peer(NET_PREFIX+'g-'+my.gid,{debug:0}); my.peer=peer;
+  peer.on('open',()=>{ if(net!==my) return; if(!my.conn||!my.conn.open) connectToHost(my); });
   peer.on('error',err=>{
     if(net!==my) return;
     if(!my.started) fail(err.type==='peer-unavailable'?'Room '+code+' tidak ditemukan. Cek lagi kodenya.':netErrText(err));
-    else toast(netErrText(err));
   });
+  startHeartbeat(my);
 });
+function sendState(){ sendRaw({t:'state',round:net.round,yourColor:3-net.myColor,moves:game.moves.slice()}); }
+function requestSync(){ if(net.role==='host') sendState(); else sendRaw({t:'syncreq'}); }
+function validMoves(ms){ return Array.isArray(ms)&&ms.length<=MAXM&&ms.every(v=>Number.isInteger(v)&&v>=0&&v<NN); }
 function onNet(msg){
+  const my=net;
+  my.lastHeard=Date.now();
+  if(my.status==='lost') markOk();
+  if(typeof msg.s==='number'){
+    if(msg.s<=my.seqIn){ sendRaw({t:'ack',a:my.seqIn}); return; }          // sudah pernah diterima
+    if(msg.s!==my.seqIn+1){ sendRaw({t:'hello',seqIn:my.seqIn}); return; } // ada yang terlewat: minta kirim ulang
+    my.seqIn=msg.s; sendRaw({t:'ack',a:my.seqIn});
+  }
   switch(msg.t){
-    case 'start':
-      if(net.role!=='guest') return;
-      net.started=true; clearTimeout(net.timer); net.myColor=msg.yourColor===1?1:2;
-      startMode('online',Array.isArray(msg.moves)?msg.moves:[]);
-      toast(net.myColor===1?'Tersambung. Kamu Hitam, jalan duluan.':'Tersambung. Kamu Putih, lawan jalan duluan.');
+    case 'ack': my.outbox=my.outbox.filter(m=>m.s>msg.a); break;
+    case 'hello': my.outbox=my.outbox.filter(m=>m.s>msg.seqIn); my.outbox.forEach(m=>sendRaw(m)); break;
+    case 'start': {
+      if(my.role!=='guest'||!validMoves(msg.moves)) return;
+      clearTimeout(my.timer);
+      my.myColor=msg.yourColor===1?1:2; my.round=msg.round||1; my.seqIn=0; my.seqOut=0; my.outbox=[];
+      if(!my.started){
+        my.started=true; startMode('online',msg.moves);
+        toast(my.myColor===1?'Tersambung. Kamu Hitam, jalan duluan.':'Tersambung. Kamu Putih, lawan jalan duluan.');
+      } else { resetRound(); loadMoves(msg.moves); updateUI(); }
       break;
-    case 'move':
-      if(mode!=='online') return;
-      if(msg.i===game.moves.length && game.turn!==net.myColor && !winner && game.canPlay(msg.col)) doMove(msg.col);
-      else if(net.role==='host') sendNet({t:'sync',moves:game.moves.slice()});
-      else sendNet({t:'syncreq'});
+    }
+    case 'move': {
+      if(mode!=='online'||msg.round!==my.round) return;
+      const n=game.moves.length;
+      if(msg.i===n&&game.turn!==my.myColor&&!winner&&game.canPlay(msg.col)) doMove(msg.col);
+      else if(!(msg.i<n&&game.moves[msg.i]===msg.col)) requestSync();
       break;
-    case 'syncreq': if(net.role==='host') sendNet({t:'sync',moves:game.moves.slice()}); break;
-    case 'sync':
-      if(net.role==='guest'&&Array.isArray(msg.moves)&&msg.moves.every(v=>Number.isInteger(v)&&v>=0&&v<NN)) loadMoves(msg.moves);
-      break;
+    }
     case 'rematch':
       if(mode!=='online') return;
-      net.myColor=msg.yourColor===1?1:2;
-      resetRound(); updateUI();
-      toast('Ronde baru. Kamu '+COLOR_NAME[net.myColor]+(net.myColor===1?', jalan duluan.':'.'));
+      if(msg.round>my.round){
+        my.round=msg.round; my.myColor=msg.yourColor===1?1:2;
+        resetRound(); updateUI();
+        toast('Ronde baru. Kamu '+COLOR_NAME[my.myColor]+(my.myColor===1?', jalan duluan.':'.'));
+      }
+      break;
+    case 'syncreq': if(my.role==='host') sendState(); break;
+    case 'state': {
+      if(my.role!=='guest'||!validMoves(msg.moves)) return;
+      const col=msg.yourColor===1?1:2;
+      if(msg.round===my.round&&col===my.myColor&&msg.moves.join()===game.moves.join()) return;
+      my.round=msg.round; my.myColor=col;
+      resetRound(); loadMoves(msg.moves); updateUI();
+      break;
+    }
+    case 'ping':
+      sendRaw({t:'pong'});
+      // Cek papan sama: hanya saat tidak ada pesan yang masih di jalan
+      if(screen==='game'&&mode==='online'&&!msg.pend&&!my.outbox.length&&(msg.round!==my.round||msg.n!==game.moves.length)) requestSync();
       break;
     case 'bye': peerLeft(); break;
     case 'full':
-      if(net.role==='guest'){ clearTimeout(net.timer); setLine('#joinStatus','Room itu sudah penuh.','err'); $('#joinBtn').disabled=false; netCleanup(); }
+      if(my.role==='guest'&&!my.started){ clearTimeout(my.timer); setLine('#joinStatus','Room itu sudah penuh.','err'); $('#joinBtn').disabled=false; netCleanup(); }
       break;
   }
 }
 function peerLeft(){
   if(!net||net.left) return;
-  net.left=true;
+  net.left=true; net.status='ok';
   if(screen==='game'&&mode==='online'){
     toast('Lawan keluar dari room.');
     $('#sheetTitle').textContent=winner?$('#sheetTitle').textContent:'Lawan keluar';
@@ -888,12 +1011,21 @@ function peerLeft(){
     updateUI();
   }
 }
-window.addEventListener('pagehide',netCleanup);
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!net) return;
+  if(net.peer&&net.peer.disconnected&&!net.peer.destroyed){ try{net.peer.reconnect();}catch(e){} }
+  if(net.started&&(!net.conn||!net.conn.open)){ markLost(); if(net&&net.role==='guest') guestReconnect(net,true); }
+  else sendRaw({t:'ping',round:net.round,n:game.moves.length,pend:net.outbox.length});
+});
+window.addEventListener('pagehide',e=>{ if(!e.persisted) netCleanup(); });
 
 /* ---------- Kanvas 3D ---------- */
 const canvas=$('#board'), ctx=canvas.getContext('2d');
 let DPR=1;
-const V={sc:1,cx:0,cy:0,sinP:1,cosP:0,sY:0,cY:1};
+const V={sc:1,cx:0,cy:0,sinP:1,cosP:0,sY:0,cY:1,sc0:1,mx:0,my:0,rcx:0,rcy:0,ext:1};
+const CAM=10;                        // jarak kamera: memberi efek perspektif (yang dekat tampak lebih besar)
+const ZMIN=0.8, ZMAX=3.2;
+let zoom=1, panX=0, panY=0;
 function resize(){
   DPR=Math.min(2,window.devicePixelRatio||1);
   canvas.width=Math.max(10,Math.round(innerWidth*DPR)); canvas.height=Math.max(10,Math.round(innerHeight*DPR));
@@ -908,27 +1040,59 @@ function region(){
   }
   return {x:0,y:0,w,h,top:72*DPR,bot:($('#sheet').hidden?16:170)*DPR};
 }
+function proj(x,y,z){
+  const rx=x*V.cY-y*V.sY, d=x*V.sY+y*V.cY, k=CAM/(CAM-d*V.cosP-z*V.sinP);
+  return {u:rx*k, v:(d*V.sinP-z*V.cosP)*k, d, k};
+}
 function computeView(){
   const R=region();
   V.sinP=Math.sin(pitch); V.cosP=Math.cos(pitch); V.sY=Math.sin(yaw); V.cY=Math.cos(yaw);
-  const diag=B*Math.SQRT2, top=-(diag*V.sinP+ZTOP*V.cosP), bot=diag*V.sinP+T*V.cosP;
-  const avail=Math.max(40,R.h-R.top-R.bot);
-  V.sc=Math.max(1,Math.min(R.w*0.9/(2*diag),avail*0.92/(bot-top)));
-  V.cx=R.x+R.w/2; V.cy=R.y+R.top+avail/2-(top+bot)/2*V.sc;
+  // batas papan (kotak 3D) setelah diproyeksikan, untuk menyesuaikan ukuran ke layar
+  let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+  for(const x of [-B,B]) for(const y of [-B,B]) for(const z of [-T,0,ZTOP]){
+    const q=proj(x,y,z); v0=Math.min(v0,q.v); v1=Math.max(v1,q.v);
+    if(z<=0){ u0=Math.min(u0,q.u); u1=Math.max(u1,q.u); } // lebar diukur dari papan saja, bukan tumpukan bidak
+  }
+  const avail=Math.max(40,R.h-R.top-R.bot), fill=screen==='game'?0.96:0.9;
+  V.sc0=Math.max(1,Math.min(R.w*fill/(u1-u0),avail*fill/(v1-v0)));
+  V.mx=(u0+u1)/2; V.my=(v0+v1)/2; V.rcx=R.x+R.w/2; V.rcy=R.y+R.top+avail/2;
+  V.ext=Math.max(u1-u0,v1-v0);
+  const z=screen==='game'?zoom:1;
+  V.sc=V.sc0*z;
+  if(screen==='game'){ const m=Math.max(0,z-1)*V.ext*V.sc0*0.5; panX=Math.max(-m,Math.min(m,panX)); panY=Math.max(-m,Math.min(m,panY)); }
+  const px=screen==='game'?panX:0, py=screen==='game'?panY:0;
+  V.cx=V.rcx-V.mx*V.sc+px; V.cy=V.rcy-V.my*V.sc+py;
 }
 function P(x,y,z){
-  const rx=x*V.cY-y*V.sY, d=x*V.sY+y*V.cY;
-  return {x:V.cx+rx*V.sc, y:V.cy+(d*V.sinP-z*V.cosP)*V.sc, d};
+  const q=proj(x,y,z);
+  return {x:V.cx+q.u*V.sc, y:V.cy+q.v*V.sc, d:q.d, k:q.k};
 }
+function setZoom(z,px,py){
+  z=Math.max(ZMIN,Math.min(ZMAX,z));
+  if(px==null){ px=V.rcx; py=V.rcy; }
+  const ux=(px-V.cx)/V.sc, uy=(py-V.cy)/V.sc, sc=V.sc0*z;
+  panX=px-ux*sc-(V.rcx-V.mx*sc); panY=py-uy*sc-(V.rcy-V.my*sc);
+  zoom=z; computeView(); syncZoomUI();
+}
+function syncZoomUI(){
+  $('#zoomVal').textContent=Math.round(zoom*100)+'%';
+  $('#zoomIn').disabled=zoom>=ZMAX-1e-3; $('#zoomOut').disabled=zoom<=ZMIN+1e-3;
+}
+// Layar tegak (HP): papan dilihat lebih dari depan agar tampil lebih besar
+function defaultView(){ return innerHeight>innerWidth*1.15?[-0.2,1.02]:[YAW0,PITCH0]; }
+function resetView(){ zoom=1; panX=0; panY=0; syncZoomUI(); const v=defaultView(); turnTo(v[0],v[1]); }
+$('#zoomIn').addEventListener('click',()=>setZoom(zoom*1.25));
+$('#zoomOut').addEventListener('click',()=>setZoom(zoom/1.25));
+$('#zoomFit').addEventListener('click',resetView);
 function colXY(col){return [col%N-(N-1)/2, Math.floor(col/N)-(N-1)/2];}
 
 function cyl(wx,wy,z0,z1,r,side,top,glow){
-  const b=P(wx,wy,z0), t=P(wx,wy,z1), rx=r*V.sc, ry=rx*V.sinP;
-  const g=ctx.createLinearGradient(b.x-rx,0,b.x+rx,0);
+  const b=P(wx,wy,z0), t=P(wx,wy,z1), bx=r*V.sc*b.k, by=bx*V.sinP, rx=r*V.sc*t.k, ry=rx*V.sinP;
+  const g=ctx.createLinearGradient(b.x-bx,0,b.x+bx,0);
   side.forEach((c,i)=>g.addColorStop(i/(side.length-1),c));
   if(glow){ctx.shadowColor='rgba(255,190,40,1)';ctx.shadowBlur=28*DPR;}
-  ctx.beginPath(); ctx.moveTo(t.x-rx,t.y); ctx.lineTo(b.x-rx,b.y);
-  ctx.ellipse(b.x,b.y,rx,ry,0,Math.PI,0,true); ctx.lineTo(t.x+rx,t.y);
+  ctx.beginPath(); ctx.moveTo(t.x-rx,t.y); ctx.lineTo(b.x-bx,b.y);
+  ctx.ellipse(b.x,b.y,bx,by,0,Math.PI,0,true); ctx.lineTo(t.x+rx,t.y);
   ctx.ellipse(t.x,t.y,rx,ry,0,0,Math.PI,true); ctx.closePath();
   ctx.fillStyle=g; ctx.fill(); ctx.shadowBlur=0;
   ctx.beginPath(); ctx.ellipse(t.x,t.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle=top; ctx.fill();
@@ -983,11 +1147,11 @@ function drawBoard(now){
   g.addColorStop(0,'#FFFFFF'); g.addColorStop(1,'#EEF0F2'); ctx.fillStyle=g; ctx.fill();
   const pulse=0.5+0.5*Math.sin(now/170), canAct=canHumanAct();
   for(let col=0;col<NN;col++){
-    const [x,y]=colXY(col), q=P(x,y,0.004), rx=RING_R*V.sc, ry=rx*V.sinP, color=ROW_COLORS[Math.floor(col/N)];
+    const [x,y]=colXY(col), q=P(x,y,0.004), rx=RING_R*V.sc*q.k, ry=rx*V.sinP, color=ROW_COLORS[Math.floor(col/N)];
     if(game.h[col]>0){ ctx.beginPath(); ctx.ellipse(q.x,q.y+3*DPR,rx*1.15,ry*1.15,0,0,Math.PI*2); ctx.fillStyle='rgba(40,30,20,.16)'; ctx.fill(); }
     const isHint=col===hintCol, isHover=col===hover&&canAct&&game.canPlay(col)&&game.h[col]===0;
     if(isHint||isHover){ ctx.beginPath(); ctx.ellipse(q.x,q.y,rx,ry,0,0,Math.PI*2); ctx.globalAlpha=isHint?0.25+0.35*pulse:0.22; ctx.fillStyle=color; ctx.fill(); ctx.globalAlpha=1; }
-    const lw=0.075*V.sc;
+    const lw=0.075*V.sc*q.k;
     ctx.beginPath(); ctx.ellipse(q.x,q.y+lw*0.35*V.cosP,rx,ry,0,0,Math.PI*2); ctx.strokeStyle='rgba(0,0,0,.18)'; ctx.lineWidth=lw; ctx.stroke();
     ctx.beginPath(); ctx.ellipse(q.x,q.y,rx,ry,0,0,Math.PI*2); ctx.strokeStyle=color; ctx.lineWidth=lw; ctx.stroke();
     ctx.beginPath(); ctx.ellipse(q.x,q.y-lw*0.2,rx,ry,0,Math.PI*1.1,Math.PI*1.6); ctx.strokeStyle='rgba(255,255,255,.45)'; ctx.lineWidth=lw*0.3; ctx.stroke();
@@ -1061,7 +1225,7 @@ function pick(mx,my){
   order.sort((a,b)=>b[1]-a[1]);
   for(const [col] of order){
     const [x,y]=colXY(col), base=P(x,y,0), t=P(x,y,Math.min(H,game.h[col]+1)*PH);
-    const rx=PR*1.05*V.sc, ry=rx*V.sinP;
+    const rx=PR*1.05*V.sc*base.k, ry=rx*V.sinP;
     if(Math.abs(mx-base.x)<=rx && my<=base.y+ry && my>=t.y-ry) return col;
   }
   return -1;
@@ -1069,31 +1233,73 @@ function pick(mx,my){
 function canvasPos(e){return [e.clientX*DPR,e.clientY*DPR];}
 let drag=null;
 const ROT_X=0.008, ROT_Y=0.005, PMIN=0.35, PMAX=1.5;
-canvas.addEventListener('pointerdown',e=>{ if(screen!=='game') return; ac(); drag={x:e.clientX,y:e.clientY,yaw,pitch,moved:false}; canvas.setPointerCapture(e.pointerId);});
+const ptrs=new Map(); let pinch=null;
+function pinchInfo(){ const [a,b]=[...ptrs.values()]; return {dist:Math.hypot(a.x-b.x,a.y-b.y)||1, mx:(a.x+b.x)/2, my:(a.y+b.y)/2}; }
+canvas.addEventListener('pointerdown',e=>{
+  if(screen!=='game') return; ac();
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  try{ canvas.setPointerCapture(e.pointerId); }catch(err){}
+  if(ptrs.size===2){ // dua jari: cubit untuk zoom, geser untuk memindah papan
+    drag=null; const p=pinchInfo(); pinch={dist:p.dist,zoom,mx:p.mx,my:p.my}; hover=-1; return;
+  }
+  if(ptrs.size>2) return;
+  const panMode=e.button===1||e.button===2||e.shiftKey;
+  drag={x:e.clientX,y:e.clientY,yaw,pitch,panX,panY,moved:false,pan:panMode};
+});
 canvas.addEventListener('pointermove',e=>{
   if(screen!=='game') return;
+  if(ptrs.has(e.pointerId)) ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&ptrs.size===2){
+    const p=pinchInfo();
+    setZoom(pinch.zoom*p.dist/pinch.dist,p.mx*DPR,p.my*DPR);
+    panX+=(p.mx-pinch.mx)*DPR; panY+=(p.my-pinch.my)*DPR; pinch.mx=p.mx; pinch.my=p.my;
+    return;
+  }
   if(drag){
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if(!drag.moved&&Math.hypot(dx,dy)>7) drag.moved=true;
     if(drag.moved){
-      turnAnim=null;
-      yaw=drag.yaw-dx*ROT_X;                                    // papan ikut arah tarikan kiri/kanan
-      pitch=Math.max(PMIN,Math.min(PMAX,drag.pitch+dy*ROT_Y));  // tarik mendekat = papan menghadap ke pemain
-      canvas.style.cursor='grabbing'; hover=-1;
+      turnAnim=null; hover=-1;
+      if(drag.pan){ panX=drag.panX+dx*DPR; panY=drag.panY+dy*DPR; canvas.style.cursor='move'; }
+      else {
+        yaw=drag.yaw-dx*ROT_X;                                    // papan ikut arah tarikan kiri/kanan
+        pitch=Math.max(PMIN,Math.min(PMAX,drag.pitch+dy*ROT_Y));  // tarik mendekat = papan menghadap ke pemain
+        canvas.style.cursor='grabbing';
+      }
     }
-  } else {
+  } else if(e.pointerType==='mouse'){
     const [mx,my]=canvasPos(e); hover=pick(mx,my);
     canvas.style.cursor=(hover>=0&&canHumanAct()&&game.canPlay(hover))?'pointer':'grab';
   }
 });
-canvas.addEventListener('pointerup',e=>{
-  if(drag&&!drag.moved){ const [mx,my]=canvasPos(e), col=pick(mx,my); if(col>=0) humanMove(col); }
+function endPointer(e,cancel){
+  ptrs.delete(e.pointerId);
+  if(pinch){ if(ptrs.size<2) pinch=null; drag=null; return; }
+  if(!cancel&&drag&&!drag.moved&&!drag.pan&&e.button!==2){ const [mx,my]=canvasPos(e), col=pick(mx,my); if(col>=0) humanMove(col); }
   drag=null; canvas.style.cursor='grab';
+}
+canvas.addEventListener('pointerup',e=>endPointer(e,false));
+canvas.addEventListener('pointercancel',e=>endPointer(e,true));
+canvas.addEventListener('pointerleave',e=>{ if(!drag&&e.pointerType==='mouse') hover=-1; });
+canvas.addEventListener('contextmenu',e=>{ if(screen==='game') e.preventDefault(); });
+canvas.addEventListener('wheel',e=>{
+  if(screen!=='game') return;
+  e.preventDefault();
+  const dy=e.deltaMode===1?e.deltaY*16:e.deltaY;
+  const [mx,my]=canvasPos(e);
+  setZoom(zoom*Math.exp(-dy*0.0015),mx,my);
+},{passive:false});
+canvas.addEventListener('dblclick',e=>{
+  if(screen!=='game') return;
+  const [mx,my]=canvasPos(e);
+  if(pick(mx,my)>=0) return; // ketukan di lingkaran dipakai untuk melangkah
+  if(zoom>1.05) resetView(); else setZoom(2,mx,my);
 });
-canvas.addEventListener('pointercancel',()=>{drag=null;});
-canvas.addEventListener('pointerleave',()=>{if(!drag) hover=-1;});
 canvas.addEventListener('keydown',e=>{
   if(screen!=='game') return;
+  if(e.key==='+'||e.key==='='){ setZoom(zoom*1.25); e.preventDefault(); return; }
+  if(e.key==='-'||e.key==='_'){ setZoom(zoom/1.25); e.preventDefault(); return; }
+  if(e.key==='0'){ resetView(); e.preventDefault(); return; }
   const k={ArrowLeft:[Math.PI/8,0],ArrowRight:[-Math.PI/8,0],ArrowUp:[0,-.15],ArrowDown:[0,.15]}[e.key];
   if(k){ turnTo(yaw+k[0],Math.max(PMIN,Math.min(PMAX,pitch+k[1]))); e.preventDefault(); }
 });
