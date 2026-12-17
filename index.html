@@ -1040,23 +1040,29 @@ function region(){
   }
   return {x:0,y:0,w,h,top:72*DPR,bot:($('#sheet').hidden?16:170)*DPR};
 }
-function proj(x,y,z){
-  const rx=x*V.cY-y*V.sY, d=x*V.sY+y*V.cY, k=CAM/(CAM-d*V.cosP-z*V.sinP);
+function proj(x,y,z,sY,cY){
+  if(sY==null){ sY=V.sY; cY=V.cY; }
+  const rx=x*cY-y*sY, d=x*sY+y*cY, k=CAM/(CAM-d*V.cosP-z*V.sinP);
   return {u:rx*k, v:(d*V.sinP-z*V.cosP)*k, d, k};
 }
 function computeView(){
   const R=region();
   V.sinP=Math.sin(pitch); V.cosP=Math.cos(pitch); V.sY=Math.sin(yaw); V.cY=Math.cos(yaw);
-  // batas papan (kotak 3D) setelah diproyeksikan, untuk menyesuaikan ukuran ke layar
-  let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
-  for(const x of [-B,B]) for(const y of [-B,B]) for(const z of [-T,0,ZTOP]){
-    const q=proj(x,y,z); v0=Math.min(v0,q.v); v1=Math.max(v1,q.v);
-    if(z<=0){ u0=Math.min(u0,q.u); u1=Math.max(u1,q.u); } // lebar diukur dari papan saja, bukan tumpukan bidak
-  }
+  // Titik putar = lingkaran tengah (hijau ke-3, koordinat 0,0). Titik ini selalu di posisi layar yang sama
+  // saat papan diputar, jadi papan berputar di tempat, tidak bergeser.
+  // Ukuran dan letak dihitung dari semua sudut putar, jadi tidak berubah selama papan diputar.
+  let uMax=0, v0=1e9, v1=-1e9;
+  for(let i=0;i<8;i++){ const a=i*Math.PI/16, sa=Math.sin(a), ca=Math.cos(a);
+    for(const x of [-B,B]) for(const y of [-B,B]) for(const z of [-T,0,ZTOP]){
+      const q=proj(x,y,z,sa,ca);
+      if(z<=0) uMax=Math.max(uMax,Math.abs(q.u)); // lebar diukur dari papan saja, bukan tumpukan bidak
+      v0=Math.min(v0,q.v); v1=Math.max(v1,q.v);
+    } }
+  const vmid=(v0+v1)/2;
   const avail=Math.max(40,R.h-R.top-R.bot), fill=screen==='game'?0.96:0.9;
-  V.sc0=Math.max(1,Math.min(R.w*fill/(u1-u0),avail*fill/(v1-v0)));
-  V.mx=(u0+u1)/2; V.my=(v0+v1)/2; V.rcx=R.x+R.w/2; V.rcy=R.y+R.top+avail/2;
-  V.ext=Math.max(u1-u0,v1-v0);
+  V.sc0=Math.max(1,Math.min(R.w*fill/(2*uMax),avail*fill/(2*Math.max(vmid-v0,v1-vmid))));
+  V.mx=0; V.my=vmid; V.rcx=R.x+R.w/2; V.rcy=R.y+R.top+avail/2;
+  V.ext=Math.max(2*uMax,v1-v0);
   const z=screen==='game'?zoom:1;
   V.sc=V.sc0*z;
   if(screen==='game'){ const m=Math.max(0,z-1)*V.ext*V.sc0*0.5; panX=Math.max(-m,Math.min(m,panX)); panY=Math.max(-m,Math.min(m,panY)); }
