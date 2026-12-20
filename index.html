@@ -104,7 +104,7 @@ label.lbl{font-weight:700;font-size:.9rem;color:var(--muted)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ---------- Layar main ---------- */
-.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:14px;pointer-events:none}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:14px;pointer-events:none}
 .pill{
   pointer-events:auto;display:flex;align-items:center;gap:.55rem;background:#fff;border-radius:999px;box-shadow:var(--shadow);
   padding:.4rem .95rem .4rem .45rem;font-family:var(--font-display);font-weight:800;font-size:1.05rem;
@@ -120,7 +120,10 @@ label.lbl{font-weight:700;font-size:.9rem;color:var(--muted)}
   pointer-events:auto;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:var(--shadow);
   cursor:pointer;display:grid;place-items:center;
 }
-.round:hover{background:var(--tombol)}
+.hud-right{display:flex;gap:10px;flex:none}
+.round:disabled{cursor:default}
+.round:disabled svg{opacity:.3}
+.round:hover:not(:disabled){background:var(--tombol)}
 .round svg{width:22px;height:22px}
 .zoombar{
   position:fixed;right:14px;top:50%;transform:translateY(-50%);pointer-events:auto;display:flex;flex-direction:column;
@@ -132,6 +135,7 @@ label.lbl{font-weight:700;font-size:.9rem;color:var(--muted)}
 .zoombar button:disabled{opacity:.35;cursor:default}
 .zoombar svg{width:20px;height:20px}
 .zoombar output{display:block;font:700 .72rem/1 var(--font-body);text-align:center;padding:.35rem 0;border-top:1px solid #e6e8eb;color:#5b6168}
+@media (max-width:400px){.hud{padding:12px}.hud .round{width:46px;height:46px}.hud-right{gap:8px}.hud .pill{font-size:.95rem;line-height:1.2}}
 @media (max-width:520px){.zoombar{right:10px;top:auto;bottom:18px;transform:none}}
 
 .sheet{
@@ -270,9 +274,14 @@ dialog::backdrop{background:rgba(60,42,20,.45)}
 <!-- Layar main -->
 <div class="hud" id="hud" hidden>
   <div class="pill" id="pill" role="status" aria-live="polite"><span class="dot p1" id="pillDot"></span><span id="pillText">Giliranmu</span></div>
+  <div class="hud-right">
+  <button class="round" id="undoTop" aria-label="Batalkan langkah" title="Batalkan langkah" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+  </button>
   <button class="round" id="menuBtn" aria-label="Buka menu" aria-controls="drawer" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
+  </div>
   <div class="zoombar" role="group" aria-label="Perbesar papan">
     <button id="zoomIn" aria-label="Perbesar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     <button id="zoomOut" aria-label="Perkecil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
@@ -623,8 +632,12 @@ function maybeAI(){
     },Math.max(0,380-(performance.now()-started)));
   });
 }
+function canUndo(){
+  if(screen!=='game'||mode==='online'||thinking||anim) return false;
+  return mode==='ai'?used(settings.human)>0:game.moves.length>0;
+}
 function undo(){
-  if(mode==='online'||thinking||anim||!game.moves.length) return;
+  if(!canUndo()) return;
   if(winner){ if(winner===3) score.d=Math.max(0,score.d-1); else if(mode==='local'){ if(winner===1) score.a=Math.max(0,score.a-1); else score.b=Math.max(0,score.b-1);} else { if(winner===myColor()) score.a=Math.max(0,score.a-1); else score.b=Math.max(0,score.b-1);} winner=0; winCells=null; $('#sheet').hidden=true; }
   game.unplay();
   if(mode==='ai'){ while(game.moves.length && game.turn!==settings.human) game.unplay(); }
@@ -722,7 +735,8 @@ function updateUI(){
   $('#kA').textContent='sisa '+(PIECES-used(ca))+' bidak'; $('#kB').textContent='sisa '+(PIECES-used(cb))+' bidak';
   const online=mode==='online';
   $('#undoBtn').hidden=online; $('#hintBtn').hidden=online; $('#levelField').hidden=mode!=='ai';
-  $('#undoBtn').disabled=thinking||!!anim||!game.moves.length;
+  $('#undoTop').hidden=mode!=='ai';
+  $('#undoBtn').disabled=$('#undoTop').disabled=!canUndo();
   $('#hintBtn').disabled=!canHumanAct();
   $('#againBtn').disabled=online&&(!net||net.left||!winner);
   const ri=$('#roomInfo'); ri.hidden=!online;
@@ -739,7 +753,8 @@ $('#closeDrawer').addEventListener('click',closeDrawer);
 $('#scrim').addEventListener('click',closeDrawer);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeDrawer(); });
 $('#againBtn').addEventListener('click',()=>{ac();playAgain();});
-$('#undoBtn').addEventListener('click',()=>{undo();});
+$('#undoBtn').addEventListener('click',undo);
+$('#undoTop').addEventListener('click',undo);
 $('#hintBtn').addEventListener('click',hint);
 $('#viewBtn').addEventListener('click',()=>{resetView();closeDrawer();});
 $('#soundBtn').addEventListener('click',()=>{settings.sound=!settings.sound;persist();updateUI();if(settings.sound)tok(1);});
@@ -1092,15 +1107,14 @@ $('#zoomOut').addEventListener('click',()=>setZoom(zoom/1.25));
 $('#zoomFit').addEventListener('click',resetView);
 function colXY(col){return [col%N-(N-1)/2, Math.floor(col/N)-(N-1)/2];}
 
-function cyl(wx,wy,z0,z1,r,side,top,glow){
+function cyl(wx,wy,z0,z1,r,side,top){
   const b=P(wx,wy,z0), t=P(wx,wy,z1), bx=r*V.sc*b.k, by=bx*V.sinP, rx=r*V.sc*t.k, ry=rx*V.sinP;
   const g=ctx.createLinearGradient(b.x-bx,0,b.x+bx,0);
   side.forEach((c,i)=>g.addColorStop(i/(side.length-1),c));
-  if(glow){ctx.shadowColor='rgba(46,232,122,'+(0.45+0.55*glow)+')';ctx.shadowBlur=(8+40*glow)*DPR*Math.min(2,Math.max(1,zoom*0.8));}
   ctx.beginPath(); ctx.moveTo(t.x-rx,t.y); ctx.lineTo(b.x-bx,b.y);
   ctx.ellipse(b.x,b.y,bx,by,0,Math.PI,0,true); ctx.lineTo(t.x+rx,t.y);
   ctx.ellipse(t.x,t.y,rx,ry,0,0,Math.PI,true); ctx.closePath();
-  ctx.fillStyle=g; ctx.fill(); ctx.shadowBlur=0;
+  ctx.fillStyle=g; ctx.fill();
   ctx.beginPath(); ctx.ellipse(t.x,t.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle=top; ctx.fill();
   return {t,rx,ry};
 }
@@ -1108,40 +1122,36 @@ const LOOK={
   1:{side:['#050506','#232326','#4d4d52','#1b1b1d','#040404'],cap:['#0a0a0b','#2c2c30','#55555b','#202023','#080808'],top:'#1d1d20',shine:'rgba(255,255,255,.18)',edge:'rgba(255,255,255,.1)'},
   2:{side:['#b9bec4','#e4e7ea','#ffffff','#e1e4e8','#b3b8be'],cap:['#c6cbd0','#eceef0','#ffffff','#e6e9ec','#c0c5ca'],top:'#fafbfc',shine:'rgba(255,255,255,.9)',edge:'rgba(150,158,166,.55)'}
 };
+// Bidak pemenang: satu bentuk hijau utuh (tidak tembus pandang), cahaya memusat di tengah, g = terang kedipan 0..1
+function mix(a,b,t){ return 'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')+')'; }
+function winPiece(wx,wy,z0,g){
+  const b=P(wx,wy,z0), m=P(wx,wy,z0+PH*0.74), t=P(wx,wy,z0+PH*0.95), sP=V.sinP;
+  const bx=PR*V.sc*b.k, mx=PR*V.sc*m.k, cx=PR*0.8*V.sc*m.k, tx=PR*0.8*V.sc*t.k;
+  ctx.save();
+  // semua bagian searah jarum jam dalam satu path, jadi terisi sekali sebagai gabungan tanpa garis dalam
+  ctx.beginPath();
+  const oval=(q,r)=>{ ctx.moveTo(q.x+r,q.y); ctx.ellipse(q.x,q.y,r,r*sP,0,0,Math.PI*2); ctx.closePath(); };
+  const wall=(u,ur,l,lr)=>{ ctx.moveTo(u.x-ur,u.y); ctx.lineTo(u.x+ur,u.y); ctx.lineTo(l.x+lr,l.y); ctx.lineTo(l.x-lr,l.y); ctx.closePath(); };
+  oval(b,bx); wall(m,mx,b,bx); oval(m,mx); wall(t,tx,m,cx); oval(t,tx);
+  const y0=Math.min(t.y-tx*sP,m.y-mx*sP), y1=b.y+bx*sP, x=(b.x+t.x)/2, y=(y0+y1)/2;
+  const gr=ctx.createRadialGradient(x,y,0,x,y,Math.max(bx,(y1-y0)/2)*1.05);
+  gr.addColorStop(0,mix([62,196,116],[240,255,245],g));
+  gr.addColorStop(0.45,mix([30,160,84],[110,255,168],g));
+  gr.addColorStop(1,mix([10,104,50],[24,190,92],g));
+  ctx.shadowColor='rgba(46,232,122,'+(0.35+0.65*g)+')'; ctx.shadowBlur=(8+50*g)*DPR*Math.min(2,Math.max(1,zoom*0.8));
+  ctx.fillStyle=gr; ctx.fill();
+  ctx.restore();
+}
 function piece(wx,wy,z0,p,opt){
   opt=opt||{};
+  if(opt.glow!=null){ winPiece(wx,wy,z0,opt.glow); return; }
   ctx.save(); if(opt.alpha!=null) ctx.globalAlpha=opt.alpha;
   const L=LOOK[p];
-  cyl(wx,wy,z0,z0+PH*0.74,PR,L.side,L.top,opt.glow);
-  const r=cyl(wx,wy,z0+PH*0.74,z0+PH*0.95,PR*0.8,L.cap,L.top,opt.glow);
+  cyl(wx,wy,z0,z0+PH*0.74,PR,L.side,L.top);
+  const r=cyl(wx,wy,z0+PH*0.74,z0+PH*0.95,PR*0.8,L.cap,L.top);
   ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.strokeStyle=L.edge; ctx.lineWidth=1.2*DPR; ctx.stroke();
   ctx.beginPath(); ctx.ellipse(r.t.x-r.rx*.25,r.t.y-r.ry*.25,r.rx*.35,r.ry*.22,-0.3,0,Math.PI*2); ctx.fillStyle=L.shine; ctx.globalAlpha*=0.6; ctx.fill();
   ctx.restore();
-  if(opt.glow){ // bidak pemenang: seluruh bidak menyala hijau, berkedip
-    const g=opt.glow, b=P(wx,wy,z0), bx=PR*V.sc*b.k, m=P(wx,wy,z0+PH*0.74), mx=PR*V.sc*m.k;
-    const silhouette=()=>{
-      ctx.beginPath();
-      ctx.moveTo(m.x-mx,m.y); ctx.lineTo(b.x-bx,b.y); ctx.ellipse(b.x,b.y,bx,bx*V.sinP,0,Math.PI,0,true); ctx.lineTo(m.x+mx,m.y);
-      ctx.ellipse(m.x,m.y,mx,mx*V.sinP,0,0,Math.PI,true); ctx.closePath();
-      ctx.moveTo(r.t.x+r.rx,r.t.y); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2);
-      ctx.moveTo(m.x-r.rx,m.y); ctx.lineTo(r.t.x-r.rx,r.t.y); ctx.lineTo(r.t.x+r.rx,r.t.y); ctx.lineTo(m.x+r.rx,m.y);
-      ctx.ellipse(m.x,m.y,r.rx,r.ry,0,0,Math.PI,false); ctx.closePath();
-    };
-    ctx.save();
-    // cahaya di sekeliling bidak
-    ctx.shadowColor='rgba(46,232,122,'+(0.5+0.5*g)+')'; ctx.shadowBlur=(14+46*g)*DPR*Math.min(2,Math.max(1,zoom*0.8));
-    const grad=ctx.createLinearGradient(b.x-bx,0,b.x+bx,0);
-    grad.addColorStop(0,'#0E9F4A'); grad.addColorStop(0.45,'#5CFF9D'); grad.addColorStop(0.6,'#B8FFD4'); grad.addColorStop(1,'#12A852');
-    ctx.globalAlpha=0.55+0.4*g; ctx.fillStyle=grad; silhouette(); ctx.fill();
-    ctx.shadowBlur=0;
-    // permukaan atas lebih terang
-    ctx.globalAlpha=0.5+0.45*g;
-    const tg=ctx.createRadialGradient(r.t.x-r.rx*.2,r.t.y-r.ry*.2,0,r.t.x,r.t.y,r.rx);
-    tg.addColorStop(0,'#E9FFF1'); tg.addColorStop(0.55,'#6CFFA6'); tg.addColorStop(1,'#1FC765');
-    ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx,r.ry,0,0,Math.PI*2); ctx.fillStyle=tg; ctx.fill();
-    ctx.globalAlpha=0.6+0.4*g; ctx.lineWidth=(1.5+2*g)*DPR; ctx.strokeStyle='#2EE87A'; silhouette(); ctx.stroke();
-    ctx.restore();
-  }
   if(opt.last){
     ctx.save(); ctx.beginPath(); ctx.ellipse(r.t.x,r.t.y,r.rx*.38,r.ry*.38,0,0,Math.PI*2);
     ctx.fillStyle=ROW_COLORS[Math.floor(opt.col/N)]; ctx.fill(); ctx.restore();
@@ -1229,7 +1239,7 @@ function frame(now){
     for(let z=0;z<game.h[col];z++){
       const c=z*NN+col;
       if(anim&&anim.col===col&&anim.z===z) continue;
-      piece(x,y,z*PH,game.cells[c],{glow:winSet&&winSet.has(c)?blink:0,last:c===lastCell&&!winner,col});
+      piece(x,y,z*PH,game.cells[c],{glow:winSet&&winSet.has(c)?blink:null,last:c===lastCell&&!winner,col});
     }
     if(anim&&anim.col===col&&animZ!=null) piece(x,y,animZ,anim.p);
     if(col===ghostCol&&game.canPlay(col)) piece(x,y,game.h[col]*PH,game.turn,{alpha:.4});
